@@ -141,7 +141,9 @@ static int MINI_OpenDevice(_THIS, void *handle, const char *devname, int iscaptu
     }
     SDL_zerop(this->hidden);
 
-    this->hidden->mixlen = this->spec.samples * 2 * this->spec.channels;
+    this->spec.format = AUDIO_S16SYS;
+    SDL_CalculateAudioSpec(&this->spec);
+    this->hidden->mixlen = this->spec.size;
     this->hidden->mixbuf = (Uint8 *) SDL_malloc(this->hidden->mixlen);
     if(this->hidden->mixbuf == NULL) {
         return SDL_OutOfMemory();

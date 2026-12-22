@@ -191,10 +191,14 @@ void GFX_Clear(void)
 int GFX_Copy(const void *pixels, SDL_Rect srt, SDL_Rect drt, int pitch, int alpha, int rotate)
 {
     MI_U16 u16Fence = 0;
-    int rgb565 = (pitch / srt.w) == 2 ? 1 : 0;
+    int rgb565;
+    if (srt.w <= 0 || srt.h <= 0 || pitch <= 0 || srt.h > TMP_SIZE / pitch)
+        return SDL_InvalidParamError("source size");
+    rgb565 = (pitch / srt.w) == 2 ? 1 : 0;
 
     debug("%s, pixels=%p, rgb565=%d\n", __func__, pixels, rgb565);
-    memcpy(gfx.tmp.virAddr, pixels, srt.h * pitch);
+    if (pixels != gfx.tmp.virAddr)
+        memcpy(gfx.tmp.virAddr, pixels, srt.h * pitch);
 
     gfx.hw.opt.u32GlobalSrcConstColor = 0;
     gfx.hw.opt.eRotate = rotate;

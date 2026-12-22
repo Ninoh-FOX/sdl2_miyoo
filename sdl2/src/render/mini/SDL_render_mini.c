@@ -7,6 +7,7 @@
 
 #include <unistd.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 #include "SDL_hints.h"
 #include "../SDL_sysrender.h"
@@ -113,29 +114,45 @@ static int Mini_LockTexture(SDL_Renderer *renderer, SDL_Texture *texture, const 
     Mini_TextureData *t = (Mini_TextureData *)texture->driverdata;
 
     debug("%s\n", __func__);
-    *pixels = t->data;
+    if (rect->x < 0 || rect->y < 0 || rect->w <= 0 || rect->h <= 0 ||
+        rect->w > texture->w - rect->x || rect->h > texture->h - rect->y)
+        return SDL_InvalidParamError("rect");
+    *pixels = (Uint8 *)t->data + rect->y * t->pitch + rect->x * SDL_BYTESPERPIXEL(t->fmt);
     *pitch = t->pitch;
     return 0;
 }
 
 static int Mini_UpdateTexture(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Rect *rect, const void *pixels, int pitch)
 {
+    Mini_TextureData *t = (Mini_TextureData *)texture->driverdata;
+    const int bpp = SDL_BYTESPERPIXEL(t->fmt);
+    const int bytes = rect->w * bpp;
+    Uint8 *dst = (Uint8 *)t->data + rect->y * t->pitch + rect->x * bpp;
+    const Uint8 *src = pixels;
+    int y;
+
     debug("%s, texture=%p, pixels=%p\n", __func__, texture, pixels);
-    update_texture(texture, texture, pixels, pitch);
+    /* Emulators send a whole streaming frame and draw it at once: no copy. */
+    if (texture->access == SDL_TEXTUREACCESS_STREAMING && rect->x == 0 && rect->y == 0 &&
+        rect->w == texture->w && rect->h == texture->h) {
+        update_texture(texture, texture, pixels, pitch);
+        return 0;
+    }
+    /* Anything else (images, partial updates) must outlive the caller's buffer. */
+    if (pitch > -bytes && pitch < bytes)
+        return SDL_InvalidParamError("pitch");
+    for (y = 0; y < rect->h; ++y)
+        SDL_memcpy(dst + y * t->pitch, src + (ptrdiff_t)y * pitch, bytes);
+    update_texture(texture, texture, t->data, t->pitch);
     return 0;
 }
 
 static void Mini_UnlockTexture(SDL_Renderer *renderer, SDL_Texture *texture)
 {
-    SDL_Rect rect = {0};
     Mini_TextureData *t = (Mini_TextureData *)texture->driverdata;
 
     debug("%s\n", __func__);
-    rect.x = 0;
-    rect.y = 0;
-    rect.w = texture->w;
-    rect.h = texture->h;
-    Mini_UpdateTexture(renderer, texture, &rect, t->data, t->pitch);
+    update_texture(texture, texture, t->data, t->pitch);
 }
 
 static void Mini_SetTextureScaleMode(SDL_Renderer *renderer, SDL_Texture *texture, SDL_ScaleMode scaleMode)
@@ -202,8 +219,7 @@ static int Mini_QueueCopy(SDL_Renderer *renderer, SDL_RenderCommand *cmd, SDL_Te
 
     debug("%s, texture=%p, src:%d,%d,%d,%d, dst:%d,%d,%d,%d, scale=%.2f, pitch=%d, pixels=%p\n", 
         __func__, texture, src.x, src.y, src.w, src.h, dst.x, dst.y, dst.w, dst.h, scale, pitch, pixels);
-    GFX_Copy(pixels, src, dst, pitch, 0, E_MI_GFX_ROTATE_180);
-    return 0;
+    return GFX_Copy(pixels, src, dst, pitch, 0, E_MI_GFX_ROTATE_180);
 }
 
 static int Mini_QueueCopyEx(SDL_Renderer *renderer, SDL_RenderCommand *cmd, SDL_Texture *texture,
